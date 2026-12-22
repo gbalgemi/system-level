@@ -129,13 +129,15 @@ F2.
 
 The 12 V supply is regulated down to 5.5 V using the :adi:`LT8609`, a
 synchronous step-down regulator with more than 93 % efficiency at 1 A,
-12 V\ :sub:`IN` to 5.5 V\ :sub:`OUT`. At the LT8609 output, three LDOs are
-connected:
+12 V\ :sub:`IN` to 5.5 V\ :sub:`OUT`. At the LT8609 output, two LDO
+supplies are connected:
 
-#. a 3.3 V supply, which powers the main DUT and the majority of the
-   supporting circuitry;
-#. a 5 V supply, which is used as the BHCS circuit supply;
-#. a 1.8 V supply, which provides the DUT digital logic supply.
+#. a 3.3 V supply (2x parallel :adi:`LT3041`), which powers the main DUT
+   and the majority of the supporting circuitry;
+#. a 5 V supply (:adi:`LT3045`), which is used as the BHCS circuit supply.
+
+A third LDO, the :adi:`ADP1711`-1.8, is connected to the 3.3 V output and
+provides the 1.8 V DUT digital logic supply.
 
 A turret test point (TP32) is added at the 5.5 V node (output of LT8609) in
 case an external power supply option is preferred. The :adi:`MAX16026`
@@ -695,6 +697,49 @@ minimizing direct FMC pin usage. All digital signals connected to it are
      - 0x59
      - 3.3
 
+The GSEL and FREQ_SEL lines are controlled through the IIO attributes
+``gain_mode`` and ``filter_mode`` of each ADC device, so the MAX7320 does not
+need to be accessed directly. The CURR_DIV_EN and SRC_EN lines are set by
+the device tree at boot.
+
+Read the available and current settings of channel A:
+
+.. shell::
+
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 gain_mode_available
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 gain_mode
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 filter_mode_available
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 filter_mode
+
+Set channel A only to 133k gain and the ``fsel0`` filter:
+
+.. shell::
+
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 gain_mode 133k
+   $iio_attr -u ip:<board> -c ada4356-a voltage0 filter_mode fsel0
+
+Replace ``ada4356-a`` with ``ada4356-b``, ``ada4356-c`` or ``ada4356-d`` for
+the other channels.
+
+The same settings from Python, applied to all four channels:
+
+.. code-block:: python
+
+   import adi
+
+   dev = adi.ada4356_quad(uri="ip:<board>")
+   print(dev.gain_mode_available)   # ['133k', '11k', '4k54']
+   print(dev.filter_mode_available) # ['fsel0', 'fsel1']
+
+   dev.gain_mode = "133k"
+   dev.filter_mode = "fsel0"
+
+   print(dev.gain_mode)    # {'A': '133k', 'B': '133k', 'C': '133k', 'D': '133k'}
+   print(dev.filter_mode)
+
+Changing the gain or filter resets the channel alignment. Run the boot
+alignment again afterwards, see :ref:`eval-ada4356eb1z boot-align`.
+
 Data trigger
 -------------------------------------------------------------------------------
 
@@ -977,8 +1022,7 @@ Aligning the channels
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``ada4356_quad_boot_align.py`` needs the same tone on all four inputs (J11
-at default jumper settings). Its default URI is ``ip:192.168.0.102``, so
-always pass the board address:
+at default jumper settings). Always pass the IP address of your board:
 
 .. code-block:: powershell
 
@@ -991,8 +1035,8 @@ always pass the board address:
      - Default
      - Function
    - - ``uri`` (positional)
-     - ``ip:192.168.0.102``
-     - IIO context of the board
+     - —
+     - IIO context of the board (always pass it, e.g. ``ip:<board ip>``)
    - - ``--tone``
      - ``100e3``
      - Tone frequency on the inputs, in Hz
